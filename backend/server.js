@@ -382,10 +382,12 @@ Rules:
 
 
     app.post('/chat', async (req, res) => {
-      try {
-        const { message } = req.body;
+      let conversationId;
 
-        let { conversationId } = req.body;
+    try {
+      const { message } = req.body;
+
+      conversationId = req.body.conversationId;
 
         if (!message || !message.trim()) {
           return res.status(400).json({

@@ -1,5 +1,5 @@
 
-import { useState } from 'react';
+import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -20,10 +20,150 @@ type Message = {
 
 const API_URL = 'http://localhost:3000/chat';
 
+// Formatage du texte : gras, italique et code
+function renderInlineMarkdown(
+  text: string,
+  keyPrefix: string
+): React.ReactNode[] {
+  const parts = text.split(
+    /(\*\*[\s\S]+?\*\*|__[\s\S]+?__|`[^`]+`|\*[^*]+\*|_[^_]+_)/
+  );
+
+  return parts.map((part, index) => {
+    const key = `${keyPrefix}-${index}`;
+
+    if (
+      (part.startsWith('**') && part.endsWith('**')) ||
+      (part.startsWith('__') && part.endsWith('__'))
+    ) {
+      return (
+        <Text key={key} style={styles.markdownBold}>
+          {renderInlineMarkdown(part.slice(2, -2), key)}
+        </Text>
+      );
+    }
+
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return (
+        <Text key={key} style={styles.markdownCode}>
+          {part.slice(1, -1)}
+        </Text>
+      );
+    }
+
+    if (
+      part.startsWith('*') &&
+      part.endsWith('*') &&
+      !part.startsWith('**')
+    ) {
+      return (
+        <Text key={key} style={styles.markdownItalic}>
+          {renderInlineMarkdown(part.slice(1, -1), key)}
+        </Text>
+      );
+    }
+
+    if (
+      part.startsWith('_') &&
+      part.endsWith('_') &&
+      !part.startsWith('__')
+    ) {
+      return (
+        <Text key={key} style={styles.markdownItalic}>
+          {renderInlineMarkdown(part.slice(1, -1), key)}
+        </Text>
+      );
+    }
+
+    return part;
+  });
+}
+
+// Formatage des paragraphes, titres et listes
+function renderMarkdownMessage(message: string): React.ReactNode {
+  const lines = message.replace(/\r\n/g, '\n').split('\n');
+
+  return lines.map((rawLine, index) => {
+    const line = rawLine.trim();
+    const key = `line-${index}`;
+
+    // Ligne vide : espace entre les paragraphes
+    if (!line) {
+      return <View key={key} style={styles.markdownSpacer} />;
+    }
+
+    // Ligne horizontale : --- ou ***
+    if (
+      /^(-\s*){3,}$/.test(line) ||
+      /^(\*\s*){3,}$/.test(line) ||
+      /^(_\s*){3,}$/.test(line)
+    ) {
+      return <View key={key} style={styles.markdownDivider} />;
+    }
+
+    // Titres : #, ##, ###
+    const headingMatch = line.match(/^#{1,6}\s+(.*)$/);
+
+    if (headingMatch) {
+      return (
+        <Text key={key} style={styles.markdownHeading}>
+          {renderInlineMarkdown(headingMatch[1], key)}
+        </Text>
+      );
+    }
+
+    // Liste non numérotée : -, * ou +
+    const bulletMatch = line.match(/^[-*+]\s+(.*)$/);
+
+    if (bulletMatch) {
+      return (
+        <View key={key} style={styles.markdownListItem}>
+          <Text style={styles.markdownBullet}>•</Text>
+          <Text style={styles.markdownListText}>
+            {renderInlineMarkdown(bulletMatch[1], key)}
+          </Text>
+        </View>
+      );
+    }
+
+    // Liste numérotée : 1. ou 1)
+    const numberMatch = line.match(/^(\d+)[.)]\s+(.*)$/);
+
+    if (numberMatch) {
+      return (
+        <View key={key} style={styles.markdownListItem}>
+          <Text style={styles.markdownNumber}>
+            {numberMatch[1]}.
+          </Text>
+          <Text style={styles.markdownListText}>
+            {renderInlineMarkdown(numberMatch[2], key)}
+          </Text>
+        </View>
+      );
+    }
+
+    // Citation : >
+    if (line.startsWith('> ')) {
+      return (
+        <View key={key} style={styles.markdownQuote}>
+          <Text style={styles.markdownParagraph}>
+            {renderInlineMarkdown(line.slice(2), key)}
+          </Text>
+        </View>
+      );
+    }
+
+    // Texte normal
+    return (
+      <Text key={key} style={styles.markdownParagraph}>
+        {renderInlineMarkdown(line, key)}
+      </Text>
+    );
+  });
+}
 
 export default function ChatScreen() {
   const [message, setMessage] = useState('');
-
   const [isLoading, setIsLoading] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
 
@@ -65,11 +205,11 @@ export default function ChatScreen() {
       });
 
       const data = await response.json();
+
       if (data.conversationId) {
         setConversationId(data.conversationId);
       }
 
-      
       if (!response.ok) {
         const errorMessage =
           data.code === 'GEMINI_QUOTA_EXCEEDED'
@@ -87,7 +227,6 @@ export default function ChatScreen() {
 
         return;
       }
-
 
       setMessages(previous => [
         ...previous,
@@ -119,7 +258,6 @@ export default function ChatScreen() {
         style={styles.keyboard}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-
         {/* Header */}
         <View style={styles.header}>
           <Text style={styles.back}>🤖</Text>
@@ -149,9 +287,7 @@ export default function ChatScreen() {
               key={item.id}
               style={[
                 styles.messageRow,
-                item.sender === 'user'
-                  ? styles.userRow
-                  : styles.botRow,
+                item.sender === 'user' ? styles.userRow : styles.botRow,
               ]}
             >
               <View
@@ -162,16 +298,15 @@ export default function ChatScreen() {
                     : styles.botBubble,
                 ]}
               >
-                <Text
-                  style={[
-                    styles.messageText,
-                    item.sender === 'user'
-                      ? styles.userText
-                      : styles.botText,
-                  ]}
-                >
-                  {item.text}
-                </Text>
+                {item.sender === 'bot' ? (
+                  <View>
+                    {renderMarkdownMessage(item.text)}
+                  </View>
+                ) : (
+                  <Text style={[styles.messageText, styles.userText]}>
+                    {item.text}
+                  </Text>
+                )}
               </View>
             </View>
           ))}
@@ -209,7 +344,6 @@ export default function ChatScreen() {
             <Text style={styles.sendText}>➤</Text>
           </TouchableOpacity>
         </View>
-
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -279,7 +413,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   bubble: {
-    maxWidth: '85%',
+    maxWidth: '90%',
     padding: 14,
     borderRadius: 18,
   },
@@ -301,6 +435,73 @@ const styles = StyleSheet.create({
   botText: {
     color: '#29243D',
   },
+
+  // Markdown styles
+  markdownParagraph: {
+    fontSize: 14,
+    lineHeight: 22,
+    color: '#29243D',
+    marginBottom: 3,
+  },
+  markdownHeading: {
+    fontSize: 16,
+    lineHeight: 24,
+    fontWeight: 'bold',
+    color: '#7761C8',
+    marginTop: 6,
+    marginBottom: 5,
+  },
+  markdownBold: {
+    fontWeight: 'bold',
+    color: '#29243D',
+  },
+  markdownItalic: {
+    fontStyle: 'italic',
+  },
+  markdownCode: {
+    backgroundColor: '#F1EFF8',
+    color: '#7761C8',
+    fontWeight: 'bold',
+  },
+  markdownListItem: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    marginBottom: 7,
+  },
+  markdownBullet: {
+    width: 20,
+    fontSize: 17,
+    lineHeight: 22,
+    color: '#7761C8',
+  },
+  markdownNumber: {
+    width: 25,
+    fontSize: 14,
+    lineHeight: 22,
+    fontWeight: 'bold',
+    color: '#7761C8',
+  },
+  markdownListText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 22,
+    color: '#29243D',
+  },
+  markdownSpacer: {
+    height: 8,
+  },
+  markdownDivider: {
+    height: 1,
+    backgroundColor: '#E7E2F0',
+    marginVertical: 9,
+  },
+  markdownQuote: {
+    borderLeftWidth: 3,
+    borderLeftColor: '#7761C8',
+    paddingLeft: 10,
+    marginVertical: 5,
+  },
+
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
